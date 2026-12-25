@@ -1,0 +1,4 @@
+[submodule "dolphin-ios"]
+	path = dolphin-ios
+	url = https://github.com/Provenance-Emu/iCube.git
+	branch = develop
