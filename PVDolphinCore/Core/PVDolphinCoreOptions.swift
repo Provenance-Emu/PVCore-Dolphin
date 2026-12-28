@@ -683,8 +683,8 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
         let defaultValue: Bool
     }
 
-    /// Every user-facing CIR flag in iCube's MainSettings.cpp, with iCube's compiled defaults: the
-    /// measured wins are on, the experiments off. Not listed: the *Validate twins (debug), CIRProfile,
+    /// Exposed CIR flags and their defaults in iCube's MainSettings.cpp.
+    /// Not listed: the *Validate twins (debug), CIRProfile,
     /// the tape prefetch ints, CIRTailLink (unread by the core) and the CIRIR* flags (IR engine only).
     /// Titles are the option storage keys: the five experiments that shipped before keep their titles.
     static let cirFlags: [CIRFlag] = [
@@ -715,6 +715,31 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
               defaultValue: true),
         .init(key: "CIRLongBlocks", title: "CIR: Long Blocks",
               description: "Lets a block run on past not-taken branches and through calls, so there are fewer block transitions.",
+              defaultValue: true),
+        // Same-build comparisons in the eight-switch iCube core. Read at startup.
+        .init(key: "CIRQuantizedStores", title: "CIR: PSQ Integer Stores",
+              description: "Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path.",
+              defaultValue: true),
+        .init(key: "CIRQuantizedLoads", title: "CIR: PSQ Integer Loads",
+              description: "Read signed and unsigned 8-bit and 16-bit pairs directly from eligible RAM using the current quantization scale.",
+              defaultValue: true),
+        .init(key: "CIRLoadCompareFusion", title: "CIR: Word Load and Branch Fusion",
+              description: "Combine a word load, an immediate comparison and an equality branch when Micro-Op Fusion is active.",
+              defaultValue: true),
+        .init(key: "CIRNarrowLoadFusion", title: "CIR: Byte and Halfword Branch Fusion",
+              description: "Combine a byte or halfword load with an immediate comparison and an equality branch when Micro-Op Fusion is active.",
+              defaultValue: true),
+        .init(key: "CIRCompareReturnFusion", title: "CIR: Compare and Return Fusion",
+              description: "Combine a comparison and a conditional return when Micro-Op Fusion is active.",
+              defaultValue: true),
+        .init(key: "CIRUnsignedLoadFusion", title: "CIR: Unsigned Word Branch Fusion",
+              description: "Combine a word load, an unsigned comparison and an equality branch when Micro-Op Fusion is active.",
+              defaultValue: true),
+        .init(key: "CIRIndexedReturnFusion", title: "CIR: Indexed Load and Return Fusion",
+              description: "Combine an indexed word load with an unsigned comparison and a conditional return. Requires Compare and Return Fusion.",
+              defaultValue: true),
+        .init(key: "CIRRegisterBursts", title: "CIR: Vector Register Transfers",
+              description: "Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64.",
               defaultValue: true),
         // Off by default (experiments)
         .init(key: "CIRSpecializedFpLs", title: "CIR: FP Load/Store Specialization",
@@ -876,10 +901,10 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
                                                   description: "GameCube and Wii system settings"),
                                             subOptions: systemOptions)
 
-        // Cached Interpreter groups: the measured wins (on by default) and the experiments (off)
+        // Cached Interpreter groups: group flags by their default value
         let cirOptimizationOptions = zip(cirFlags, cirFlagOptions).filter { $0.0.defaultValue }.map(\.1)
         let cirOptimizationGroup: CoreOption = .group(.init(title: "Cached Interpreter Optimizations",
-                                                           description: "Measured speedups for the Cached Interpreter, on by default. Turn one off only to A/B test or rule it out."),
+                                                           description: "On by default. Turn one off and restart the game to compare speed or isolate a compatibility issue."),
                                                      subOptions: cirOptimizationOptions)
         let cirExperimentOptions = zip(cirFlags, cirFlagOptions).filter { !$0.0.defaultValue }.map(\.1)
         let cirGroup: CoreOption = .group(.init(title: "Advanced CPU (CIR)",
