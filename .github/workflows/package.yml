@@ -14,3 +14,4 @@ jobs:
         with:
           persist-credentials: false
       - run: swift package dump-package > /dev/null
+      - run: python3 .github/tests/check-cir-options.py
