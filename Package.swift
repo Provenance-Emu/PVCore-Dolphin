@@ -245,6 +245,7 @@ let package = Package(
     platforms: [
         .iOS(.v17),
         .tvOS(.v17),
+        .macOS(.v14),
     ],
     products: [
         // No Static product: PVlibDolphin.xcframework holds dynamic frameworks.
