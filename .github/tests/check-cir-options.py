@@ -11,13 +11,15 @@ keys = [
     "CIRQuantizedStores", "CIRQuantizedLoads", "CIRLoadCompareFusion",
     "CIRNarrowLoadFusion", "CIRCompareReturnFusion", "CIRUnsignedLoadFusion",
     "CIRIndexedReturnFusion", "CIROrderedLoadFusion", "CIRSignedRegisterFusion",
-    "CIRRegisterBursts",
+    "CIRRegisterBursts", "CIRSkipCacheHints", "CIRPsqAddressFusion",
 ]
 # The manifest job has no submodules. Also check the source defaults in a full checkout.
 settings = root / "dolphin-ios/Source/Core/Core/Config/MainSettings.cpp"
 if settings.exists():
     defaults = settings.read_text()
-    for key in keys:
+    if not re.search(r'"Core", "CachedInterpreterPrefetch"\},\s*false\}', defaults):
+        raise ValueError("Expected host prefetch to remain opt-in")
+    for key in keys + ["RelaxedIdleDetection"]:
         if not re.search(r'"Core", "' + key + r'"\},\s*true\}', defaults):
             raise ValueError(f"Missing or disabled iCube key {key}")
 
