@@ -485,7 +485,7 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
     static var relaxedIdleDetectionOption: CoreOption = {
         .bool(.init(
             title: "Relaxed Idle Loop Detection",
-            description: "Use relaxed heuristics to detect and skip CPU idle loops. Improves performance especially without JIT.",
+            description: "Detect idle loops and fast-forward register countdowns while preserving the final iteration and emulated timing.",
             requiresRestart: false),
         defaultValue: true)
     }()
@@ -747,6 +747,12 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
         .init(key: "CIRRegisterBursts", title: "CIR: Vector Register Transfers",
               description: "Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64.",
               defaultValue: true),
+        .init(key: "CIRSkipCacheHints", title: "CIR: Skip Guest Cache Hints",
+              description: "Skip empty guest cache hint callbacks while preserving emulated timing. Independent of Software Prefetch.",
+              defaultValue: true),
+        .init(key: "CIRPsqAddressFusion", title: "CIR: PSQ Address Fusion",
+              description: "Combine an address calculation and a paired-single load on the fast RAM path. Requires Micro-Op Fusion.",
+              defaultValue: true),
         // Off by default (experiments)
         .init(key: "CIRSpecializedFpLs", title: "CIR: FP Load/Store Specialization",
               description: "Direct-dispatch floating-point loads and stores. Measured as noise.",
@@ -785,7 +791,7 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
               description: "Stops emulating the CPU performance counters (about 4 % faster). Breaks games that read them.",
               defaultValue: false),
         .init(key: "CachedInterpreterPrefetch", title: "CIR: Software Prefetch",
-              description: "Adds manual prefetch hints. Usually slower on Apple chips, whose hardware prefetcher does better.",
+              description: "Prefetch host register data in the cached interpreter. Results vary by game and device. Off by default.",
               defaultValue: false)
     ]
 
