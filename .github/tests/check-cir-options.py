@@ -10,7 +10,8 @@ catalog = swift[swift.index("struct CIRFlag {"):swift.index("static let cirFlagO
 keys = [
     "CIRQuantizedStores", "CIRQuantizedLoads", "CIRLoadCompareFusion",
     "CIRNarrowLoadFusion", "CIRCompareReturnFusion", "CIRUnsignedLoadFusion",
-    "CIRIndexedReturnFusion", "CIRRegisterBursts",
+    "CIRIndexedReturnFusion", "CIROrderedLoadFusion", "CIRSignedRegisterFusion",
+    "CIRRegisterBursts",
 ]
 # The manifest job has no submodules. Also check the source defaults in a full checkout.
 settings = root / "dolphin-ios/Source/Core/Core/Config/MainSettings.cpp"
@@ -28,6 +29,7 @@ let flags = Options.cirFlags
 // Titles are persisted by the host. Keys are passed to Dolphin through a dictionary.
 precondition(Set(flags.map(\\.title)).count == flags.count)
 let defaults = Dictionary(uniqueKeysWithValues: flags.map {{ ($0.key, $0.defaultValue) }})
+precondition(defaults["CachedInterpreterPrefetch"] == false)
 for key in {json.dumps(keys)} {{
     precondition(defaults[key] == true, "Missing or disabled option \\(key)")
 }}

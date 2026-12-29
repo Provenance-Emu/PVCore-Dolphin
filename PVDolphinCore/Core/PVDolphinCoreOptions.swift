@@ -716,7 +716,7 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
         .init(key: "CIRLongBlocks", title: "CIR: Long Blocks",
               description: "Lets a block run on past not-taken branches and through calls, so there are fewer block transitions.",
               defaultValue: true),
-        // Same-build comparisons in the eight-switch iCube core. Read at startup.
+        // Same-build comparisons in the ten-switch iCube core. Read at startup.
         .init(key: "CIRQuantizedStores", title: "CIR: PSQ Integer Stores",
               description: "Write quantized paired singles directly to eligible RAM. Turn this off to compare the interpreter store path.",
               defaultValue: true),
@@ -737,6 +737,12 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
               defaultValue: true),
         .init(key: "CIRIndexedReturnFusion", title: "CIR: Indexed Load and Return Fusion",
               description: "Combine an indexed word load with an unsigned comparison and a conditional return. Requires Compare and Return Fusion.",
+              defaultValue: true),
+        .init(key: "CIROrderedLoadFusion", title: "CIR: Unsigned Ordering Branch Fusion",
+              description: "Combine a word load, an unsigned register comparison and a less-than or greater-than branch. Requires Micro-Op Fusion.",
+              defaultValue: true),
+        .init(key: "CIRSignedRegisterFusion", title: "CIR: Signed Register Branch Fusion",
+              description: "Combine a word load, a signed register comparison and a branch that tests the result. Requires Micro-Op Fusion.",
               defaultValue: true),
         .init(key: "CIRRegisterBursts", title: "CIR: Vector Register Transfers",
               description: "Swap the byte order of four registers at a time for aligned multi-register RAM loads and stores on ARM64.",
