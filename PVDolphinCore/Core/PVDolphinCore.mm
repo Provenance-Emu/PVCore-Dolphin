@@ -66,13 +66,8 @@ static NSString *PVDolphinResourcePath(NSString *name) {
 #import <AVFoundation/AVFoundation.h>
 #import <CoreHaptics/CoreHaptics.h>
 #import <sys/types.h>
-#import <sys/sysctl.h>
-#import <sys/mman.h>
 #import <dlfcn.h>
-#import <signal.h>
-#import <setjmp.h>
 #import <pthread.h>
-#import <libkern/OSCacheControl.h>
 #import <assert.h>
 
 /* Dolphin Includes */
@@ -119,6 +114,7 @@ static NSString *PVDolphinResourcePath(NSString *name) {
 #include "Core/IOS/STM/STM.h"
 #include "Core/NetPlayProto.h"
 #include "Core/PowerPC/PowerPC.h"
+#include "CPUSelection.h"
 #include "Core/PowerPC/MMU.h"
 #ifdef HAVE_JIT
 #include "Core/PowerPC/JitInterface.h"
@@ -157,6 +153,7 @@ static NSString *PVDolphinResourcePath(NSString *name) {
 #include "Core/ARDecrypt.h"
 #include "Core/HW/Memmap.h"
 #include "Core/PowerPC/PowerPC.h"
+#include "CPUSelection.h"
 
 #include "FastmemUtil.h"
 
@@ -769,50 +766,28 @@ static void ResetDolphinStaticState() {
 
     // === CPU/EMULATION SETTINGS ===
 
-    // CPU Core with JIT detection and fallback
-    int8_t effectiveCpuType = self.cpuType;
-
-    // JIT availability check - if user wants JIT but it's not available, fall back
-    bool jitAvailable = [self checkJITAvailable];
-    if (self.cpuType == 2) {
-        if (!jitAvailable) {
-            WLOG(@"⚠️ JIT requested but not available. Falling back to Cached Interpreter for better performance than Interpreter.");
-            effectiveCpuType = 1; // Fall back to CachedInterpreter
-        } else {
-            ILOG(@"✅ JIT is available and will be used for maximum performance.");
-        }
+    // The linked core knows which recompiler this slice actually contains.
+    // Keep the user's preference intact if this launch cannot use it.
+    using PowerPC::CPUCore;
+    const auto native = PowerPC::DefaultCPUCore();
+    const bool nativeAvailable = native == CPUCore::JITARM64 || native == CPUCore::JIT64;
+    const bool authorized = nativeAvailable && [self checkJITAvailable];
+    const auto engine = PVDolphin::SelectEngine(self.cpuType, nativeAvailable, authorized);
+    auto cpu = CPUCore::CachedInterpreter;
+    switch (engine) {
+        case PVDolphin::Engine::Interpreter: cpu = CPUCore::Interpreter; break;
+        case PVDolphin::Engine::Cached: break;
+        case PVDolphin::Engine::Native: cpu = native; break;
+        case PVDolphin::Engine::IR: cpu = PVDolphin::IRCore<CPUCore>::value; break;
     }
+    Config::SetBase(Config::MAIN_CPU_CORE, cpu);
+    self.jitActive = engine == PVDolphin::Engine::Native;
+    ILOG(@"CPU option %d resolved to Dolphin CPU core %d", (int)self.cpuType, (int)cpu);
 
-    // Force software vertex loader when JIT is unavailable — the ARM64 vertex loader
-    // also uses JIT code generation and will crash on jitless devices
-    if (!jitAvailable) {
+    // The native vertex loader generates code independently of the CPU choice.
+    if (!authorized) {
         Config::SetBase(Config::GFX_VERTEX_LOADER_TYPE, VertexLoaderType::Software);
-        WLOG(@"⚠️ Vertex Loader: Using software fallback (no JIT)");
     }
-
-    if (effectiveCpuType == 0) {
-        Config::SetBase(Config::MAIN_CPU_CORE, PowerPC::CPUCore::Interpreter);
-        ILOG(@"🐌 CPU Core: Interpreter (Slowest, Most Compatible)");
-    } else if (effectiveCpuType == 1) {
-        Config::SetBase(Config::MAIN_CPU_CORE, PowerPC::CPUCore::CachedInterpreter);
-        ILOG(@"⚡ CPU Core: Cached Interpreter (Balanced Performance)");
-    } else if (effectiveCpuType == 2) {
-#if defined(__x86_64__)
-        Config::SetBase(Config::MAIN_CPU_CORE, PowerPC::CPUCore::JIT64);
-        ILOG(@"🚀 CPU Core: JIT64 (Maximum Performance)");
-#else
-        Config::SetBase(Config::MAIN_CPU_CORE, PowerPC::CPUCore::JITARM64);
-        ILOG(@"🚀 CPU Core: JITARM64 (Maximum Performance)");
-#endif
-    } else if (effectiveCpuType == 3) {
-        // CachedInterpreterIR (enum value 6 on the re-baseline core). static_cast because the
-        // current submodule's PowerPC::CPUCore enum predates it; on such cores Dolphin's engine
-        // selection falls back to CachedInterpreter for unknown values — safe both ways.
-        Config::SetBase(Config::MAIN_CPU_CORE, static_cast<PowerPC::CPUCore>(6));
-        ILOG(@"⚡ CPU Core: Cached Interpreter (IR)");
-    }
-
-    self.jitActive = (effectiveCpuType == 2);
 
     // CPU Overclock
     float clockMultiplier = self.cpuOClock / 100.0f;
@@ -1352,123 +1327,22 @@ static void ResetDolphinStaticState() {
 /// Haptic feedback is now handled automatically by Dolphin's Motor output system
 /// See setupHapticFeedback method in Controls for implementation
 
-/// JIT availability detection
-/// Supports multiple JIT enablement paths including:
-///   - iOS Simulator (always available)
-///   - Xcode debugging / AltStore / SideStore (debugger attach path)
-///   - iOS/tvOS 14.2+ cs_allow_jit entitlement (used by JIT enabler apps like StikJIT)
-///   - iOS/tvOS 17+ native JIT entitlement (com.apple.security.cs.allow-jit)
-///   - iOS/tvOS 26+ MAP_JIT kernel relaxation for entitled apps
--(BOOL)checkJITAvailable {
-#if TARGET_OS_SIMULATOR
-    // JIT is always available on iOS Simulator
-    return YES;
-#else
-    // Robust JIT check: actually try to write and execute code in a MAP_JIT page.
-    // This catches cases where MAP_JIT allocation succeeds but execution fails
-    // (e.g., iOS 26 TXM devices without StikDebug, missing entitlements, etc.)
+/// PVJIT publishes these C entry points for cores without a Swift dependency.
+/// Recheck on every boot. An absent host or a pending acquisition is not permission.
+/// Never install process-wide signal handlers or execute a probe on a player's device.
+- (BOOL)checkJITAvailable {
+    using PVDolphin::Query;
+    const auto acquired = reinterpret_cast<Query>(dlsym(RTLD_DEFAULT, "PVJITManagerIsAcquired"));
 
-    void *testPage = mmap(nullptr, PAGE_SIZE, PROT_READ | PROT_WRITE,
-                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT, -1, 0);
-    if (testPage == MAP_FAILED) {
-        WLOG(@"⚠️ JIT: MAP_JIT allocation failed — no JIT support");
-        return NO;
+#if !TARGET_OS_SIMULATOR && !TARGET_OS_MACCATALYST && (TARGET_OS_IOS || TARGET_OS_TV)
+    // On newer devices, debugger acquisition alone cannot establish permission
+    // for Dolphin's executable mappings. Require the host's native entitlement.
+    if (@available(iOS 26, tvOS 26, *)) {
+        const auto entitled = reinterpret_cast<Query>(dlsym(RTLD_DEFAULT, "PVJITHasNativeJITEntitlement"));
+        return PVDolphin::HostAuthorized(acquired, true, entitled);
     }
-
-    // Write a minimal ARM64 function: "mov w0, #1; ret" (returns 1)
-    // 0x52800020 = mov w0, #1
-    // 0xD65F03C0 = ret
-    uint32_t code[] = { 0x52800020, 0xD65F03C0 };
-
-    // pthread_jit_write_protect_np removed from iOS 26+ / tvOS SDKs — use dlsym
-    typedef void (*pjwpnp_t)(int);
-    pjwpnp_t pjwpnp = (pjwpnp_t)dlsym(RTLD_DEFAULT, "pthread_jit_write_protect_np");
-    if (pjwpnp) pjwpnp(false);  // writable
-    memcpy(testPage, code, sizeof(code));
-    if (pjwpnp) pjwpnp(true);   // executable
-
-    // Make the page executable
-    if (mprotect(testPage, PAGE_SIZE, PROT_READ | PROT_EXEC) != 0) {
-        WLOG(@"⚠️ JIT: mprotect to RX failed — no JIT execution support");
-        munmap(testPage, PAGE_SIZE);
-        return NO;
-    }
-
-    // Clear instruction cache
-    sys_icache_invalidate(testPage, sizeof(code));
-
-    // Try to actually execute the JIT code using signal handling to catch crashes.
-    // Hardware JIT failures produce SIGTRAP (brk), SIGBUS, or SIGSEGV — not ObjC exceptions.
-    typedef int (*JITTestFunc)(void);
-    JITTestFunc testFunc = (JITTestFunc)testPage;
-
-    // Save old signal handlers
-    struct sigaction oldTrap, oldBus, oldSegv;
-    struct sigaction sa;
-    memset(&sa, 0, sizeof(sa));
-    sigemptyset(&sa.sa_mask);
-
-    // Use a volatile flag — signal handler sets it, main code checks it
-    static volatile sig_atomic_t s_jit_signal_caught = 0;
-    s_jit_signal_caught = 0;
-
-    static jmp_buf s_jit_test_jmpbuf;
-
-    sa.sa_handler = [](int sig) {
-        s_jit_signal_caught = sig;
-        longjmp(s_jit_test_jmpbuf, 1);
-    };
-    sa.sa_flags = 0; // No SA_RESTART — we want longjmp
-
-    sigaction(SIGTRAP, &sa, &oldTrap);
-    sigaction(SIGBUS, &sa, &oldBus);
-    sigaction(SIGSEGV, &sa, &oldSegv);
-
-    BOOL jitWorks = NO;
-    if (setjmp(s_jit_test_jmpbuf) == 0) {
-        int result = testFunc();
-        jitWorks = (result == 1);
-        if (jitWorks) {
-            ILOG(@"✅ JIT: Verified — test code execution succeeded");
-        } else {
-            WLOG(@"⚠️ JIT: Test code returned unexpected result %d", result);
-        }
-    } else {
-        WLOG(@"⚠️ JIT: Test code execution crashed with signal %d — JIT not usable", (int)s_jit_signal_caught);
-        jitWorks = NO;
-    }
-
-    // Restore original signal handlers
-    sigaction(SIGTRAP, &oldTrap, NULL);
-    sigaction(SIGBUS, &oldBus, NULL);
-    sigaction(SIGSEGV, &oldSegv, NULL);
-
-    munmap(testPage, PAGE_SIZE);
-    return jitWorks;
 #endif
-}
-
-/// Check if the current process is being debugged
-/// This is the primary way JIT becomes available on iOS devices via AltStore/SideStore/Xcode
--(BOOL)isProcessDebugged {
-    int junk;
-    int mib[4];
-    struct kinfo_proc info;
-    size_t size;
-
-    info.kp_proc.p_flag = 0;
-
-    mib[0] = CTL_KERN;
-    mib[1] = KERN_PROC;
-    mib[2] = KERN_PROC_PID;
-    mib[3] = getpid();
-
-    size = sizeof(info);
-    junk = sysctl(mib, sizeof(mib) / sizeof(*mib), &info, &size, NULL, 0);
-    assert(junk == 0);
-
-    // Check if P_TRACED flag is set, indicating the process is being debugged
-    return (info.kp_proc.p_flag & P_TRACED) != 0;
+    return PVDolphin::HostAuthorized(acquired, false, nullptr);
 }
 
 - (void)resetEmulation {

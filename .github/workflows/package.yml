@@ -15,3 +15,5 @@ jobs:
           persist-credentials: false
       - run: swift package dump-package > /dev/null
       - run: python3 .github/tests/check-cir-options.py
+      - name: Verify native and interpreter CPU selection
+        run: c++ -std=c++17 -Wall -Wextra -Werror .github/tests/cpu-selection.cpp -o "$RUNNER_TEMP/cpu-selection" && "$RUNNER_TEMP/cpu-selection"
