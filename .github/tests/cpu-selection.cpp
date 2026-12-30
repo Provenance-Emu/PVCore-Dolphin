@@ -5,6 +5,11 @@
 int main()
 {
     using namespace PVDolphin;
+    enum class OldCPU { CachedInterpreter = 5 };
+    enum class CurrentCPU { CachedInterpreter = 5, CachedInterpreterIR = 6 };
+    static_assert(IRCore<OldCPU>::value == OldCPU::CachedInterpreter);
+    static_assert(IRCore<CurrentCPU>::value == CurrentCPU::CachedInterpreterIR);
+
     const Query yes = [] { return true; };
     const Query no = [] { return false; };
     assert(!HostAuthorized(nullptr, false, nullptr));

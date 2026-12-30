@@ -778,7 +778,7 @@ static void ResetDolphinStaticState() {
         case PVDolphin::Engine::Interpreter: cpu = CPUCore::Interpreter; break;
         case PVDolphin::Engine::Cached: break;
         case PVDolphin::Engine::Native: cpu = native; break;
-        case PVDolphin::Engine::IR: cpu = CPUCore::CachedInterpreterIR; break;
+        case PVDolphin::Engine::IR: cpu = PVDolphin::IRCore<CPUCore>::value; break;
     }
     Config::SetBase(Config::MAIN_CPU_CORE, cpu);
     self.jitActive = engine == PVDolphin::Engine::Native;
