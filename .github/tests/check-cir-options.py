@@ -12,6 +12,7 @@ keys = [
     "CIRNarrowLoadFusion", "CIRCompareReturnFusion", "CIRUnsignedLoadFusion",
     "CIRIndexedReturnFusion", "CIROrderedLoadFusion", "CIRSignedRegisterFusion",
     "CIRRegisterBursts", "CIRSkipCacheHints", "CIRPsqAddressFusion",
+    "CIRPollCounters", "CIRMatrixLoads",
 ]
 # The manifest job has no submodules. Also check the source defaults in a full checkout.
 settings = root / "dolphin-ios/Source/Core/Core/Config/MainSettings.cpp"
@@ -22,6 +23,22 @@ if settings.exists():
     for key in keys + ["RelaxedIdleDetection"]:
         if not re.search(r'"Core", "' + key + r'"\},\s*true\}', defaults):
             raise ValueError(f"Missing or disabled iCube key {key}")
+
+# Shader and diagnostic settings live outside the CIR dictionary.
+bridge = (root / "PVDolphinCore/Core/PVDolphinCore.mm").read_text()
+for name, symbol, section, key in [
+    ("efbPrewarm", "GFX_EFB_PREWARM", "Graphics", "EFBPrewarm"),
+    ("frameHitchTiming", "MAIN_FRAME_HITCH_TIMING", "Main", "FrameHitchTiming"),
+]:
+    option = swift.split(f"static var {name}Option: CoreOption =", 1)[1].split("}()", 1)[0]
+    if "requiresRestart: true" not in option or "defaultValue: true" not in option:
+        raise ValueError(f"Expected a default-on option requiring restart for {name}")
+    if f"self.{name} = PVDolphinCoreOptions.{name}" not in swift or f"Config::SetBase(Config::{symbol}, self.{name})" not in bridge:
+        raise ValueError(f"Missing option forwarding for {name}")
+    if settings.exists():
+        source = settings.with_name(section + "Settings.cpp").read_text()
+        if not re.search(symbol + r'\s*\{\{[^}]*"' + key + r'"\},\s*true\}', source):
+            raise ValueError(f"Expected a default-on core setting for {name}")
 
 subprocess.run(["swift", "-"], text=True, check=True, input=f"""
 enum Options {{

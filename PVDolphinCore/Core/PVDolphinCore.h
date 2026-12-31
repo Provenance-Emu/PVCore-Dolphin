@@ -111,6 +111,7 @@ typedef NS_ENUM(NSInteger, PVDolphinTiltGrip) {
 // Shader Settings
 @property (nonatomic, assign) int8_t shaderCompilationMode;
 @property (nonatomic, assign) bool waitForShaders;
+@property (nonatomic, assign) bool efbPrewarm;
 
 // Anti-Aliasing
 @property (nonatomic, assign) int8_t msaa;
@@ -140,6 +141,7 @@ typedef NS_ENUM(NSInteger, PVDolphinTiltGrip) {
 @property (nonatomic, copy) NSDictionary<NSString *, NSNumber *> *cirFlags;
 // Diagnostics
 @property (nonatomic, assign) bool stallMetrics;
+@property (nonatomic, assign) bool frameHitchTiming;
 @property (nonatomic, assign) bool cirCacheLoopFFValidate;
 @property (nonatomic, assign) bool dspHLE;
 @property (nonatomic, assign) bool dspThread;

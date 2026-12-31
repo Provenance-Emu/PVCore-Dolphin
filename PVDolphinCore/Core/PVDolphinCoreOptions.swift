@@ -309,6 +309,14 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
                     defaultValue: 2)
     }()
 
+    static var efbPrewarmOption: CoreOption = {
+        .bool(.init(
+            title: "Precompile EFB Copies",
+            description: "Warm slow Metal copies. Requires shader caching and Compile Shaders Before Starting.",
+            requiresRestart: true),
+        defaultValue: true)
+    }()
+
     static var waitForShadersOption: CoreOption = {
         .bool(.init(
             title: "Compile Shaders Before Starting",
@@ -753,6 +761,12 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
         .init(key: "CIRPsqAddressFusion", title: "CIR: PSQ Address Fusion",
               description: "Combine an address calculation and a paired-single load on the fast RAM path. Requires Micro-Op Fusion.",
               defaultValue: true),
+        .init(key: "CIRPollCounters", title: "CIR: Poll Counter Fusion",
+              description: "Combine stack updates without skipping polls. Requires Fast Integer Load/Store.",
+              defaultValue: true),
+        .init(key: "CIRMatrixLoads", title: "CIR: NEON Matrix Loads",
+              description: "Batch ARM64 matrix loads. Requires Fast Integer Load/Store and Micro-op Fusion.",
+              defaultValue: true),
         // Off by default (experiments)
         .init(key: "CIRSpecializedFpLs", title: "CIR: FP Load/Store Specialization",
               description: "Direct-dispatch floating-point loads and stores. Measured as noise.",
@@ -801,6 +815,14 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
     }
 
     // MARK: - Diagnostics
+
+    static var frameHitchTimingOption: CoreOption = {
+        .bool(.init(
+            title: "Frame Hitch Timing",
+            description: "Time controller polls, shader work and Metal waits. Requires Stall Metrics.",
+            requiresRestart: true),
+        defaultValue: true)
+    }()
 
     static var stallMetricsOption: CoreOption = {
         .bool(.init(
@@ -856,7 +878,7 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
 
         // Shader Settings Group
         let shaderOptions: [CoreOption] = [
-            shaderCompilationModeOption, waitForShadersOption
+            shaderCompilationModeOption, waitForShadersOption, efbPrewarmOption
         ]
         let shaderGroup: CoreOption = .group(.init(title: "Shaders",
                                                   description: "Shader compilation and caching settings"),
@@ -925,7 +947,7 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
 
         // Diagnostics Group
         let diagnosticsOptions: [CoreOption] = [
-            stallMetricsOption, cirCacheLoopFFValidateOption
+            stallMetricsOption, frameHitchTimingOption, cirCacheLoopFFValidateOption
         ]
         let diagnosticsGroup: CoreOption = .group(.init(title: "Diagnostics",
                                                        description: "Performance instrumentation and validation tools"),
@@ -1038,6 +1060,9 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
     @objc static var shaderCompilationMode: Int{
         PVDolphinCore.valueForOption(PVDolphinCoreOptions.shaderCompilationModeOption).asInt ?? 0
     }
+    static var efbPrewarm: Bool {
+        PVDolphinCore.valueForOption(PVDolphinCoreOptions.efbPrewarmOption).asBool
+    }
     @objc static var waitForShaders: Bool{
         PVDolphinCore.valueForOption(PVDolphinCoreOptions.waitForShadersOption).asBool
     }
@@ -1112,6 +1137,9 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
         Dictionary(uniqueKeysWithValues: zip(cirFlags, cirFlagOptions).map { flag, option in
             (flag.key, NSNumber(value: PVDolphinCore.valueForOption(option).asBool))
         })
+    }
+    static var frameHitchTiming: Bool {
+        PVDolphinCore.valueForOption(PVDolphinCoreOptions.frameHitchTimingOption).asBool
     }
     @objc static var stallMetrics: Bool{
         PVDolphinCore.valueForOption(PVDolphinCoreOptions.stallMetricsOption).asBool
@@ -1235,6 +1263,7 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
         // Shader Settings
         self.shaderCompilationMode = NSNumber(value: PVDolphinCoreOptions.shaderCompilationMode).int8Value
         self.waitForShaders = PVDolphinCoreOptions.waitForShaders
+        self.efbPrewarm = PVDolphinCoreOptions.efbPrewarm
 
         // Anti-Aliasing
         self.msaa = NSNumber(value: PVDolphinCoreOptions.msaa).int8Value
@@ -1265,6 +1294,7 @@ public class PVDolphinCoreOptions: NSObject, CoreOptions {
         self.fastForwardCTRIdle = PVDolphinCoreOptions.fastForwardCTRIdle
         self.cirFlags = PVDolphinCoreOptions.cirFlagValues
         self.stallMetrics = PVDolphinCoreOptions.stallMetrics
+        self.frameHitchTiming = PVDolphinCoreOptions.frameHitchTiming
         self.cirCacheLoopFFValidate = PVDolphinCoreOptions.cirCacheLoopFFValidate
         self.dspHLE = PVDolphinCoreOptions.dspHLE
         self.dspThread = PVDolphinCoreOptions.dspThread
