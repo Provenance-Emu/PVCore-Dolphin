@@ -743,6 +743,7 @@ static void ResetDolphinStaticState() {
 
     // Wait for Shaders
     Config::SetBase(Config::GFX_WAIT_FOR_SHADERS_BEFORE_STARTING, self.waitForShaders);
+    Config::SetBase(Config::GFX_EFB_PREWARM, self.efbPrewarm);
 
     // Shader compiler threads (enforce safe limits matching DolphiniOS defaults)
     const int hw = (int)[[NSProcessInfo processInfo] processorCount];
@@ -869,6 +870,7 @@ static void ResetDolphinStaticState() {
                     self.cirCacheLoopFFValidate);
     Config::SetBase(Config::Info<bool>{{Config::System::Main, "Core", "StallMetrics"}, true},
                     self.stallMetrics);
+    Config::SetBase(Config::MAIN_FRAME_HITCH_TIMING, self.frameHitchTiming);
 
     // GPU Sync with CPU - user-configurable (disabled by default for performance)
     Config::SetBase(Config::MAIN_SYNC_GPU, self.syncGPU);
